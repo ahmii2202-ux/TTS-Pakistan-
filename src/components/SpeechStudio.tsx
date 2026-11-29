@@ -205,7 +205,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
   const effectiveDir = textDir === 'auto' ? (isUrdu ? 'rtl' : 'ltr') : textDir;
 
   const wordCount = useMemo(() => countWords(scriptText), [scriptText]);
-  const activeChunkSize = engine === 'unlimited-neural' ? 280 : 125;
+  const activeChunkSize = engine === 'unlimited-neural' ? 220 : 110;
   const plannedChunks = useMemo(
     () => splitTextIntoSpeechChunks(scriptText, activeChunkSize),
     [scriptText, activeChunkSize]
@@ -338,6 +338,11 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
     const synthesizedWavChunks: string[] = resumeCheckpoint
       ? [...resumeCheckpoint.wavChunks]
       : [];
+    const chunkModelsUsed: TtsModelId[] = resumeCheckpoint
+      ? Array(resumeCheckpoint.wavChunks.length).fill(
+          (resumeCheckpoint.modelUsed as TtsModelId) || engine
+        )
+      : [];
     let processedWords = resumeCheckpoint ? resumeCheckpoint.processedWords : 0;
 
     const activeVoiceId = resumeCheckpoint?.voiceId || selectedVoice.id;
@@ -353,6 +358,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
     const activePitch = resumeCheckpoint?.pitchTilt || pitchTilt;
     const activeBassBoost = resumeCheckpoint?.bassBoost ?? bassBoost;
     const activeCustomDir = resumeCheckpoint?.customDirection ?? customDirection;
+    const scriptHasUrdu = hasUrduScript(sourceText);
 
     const preferredModel: TtsModelId =
       (resumeCheckpoint?.modelUsed as TtsModelId) ||
@@ -360,6 +366,10 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
         ? 'unlimited-neural'
         : selectedVoice.origin === 'cloned'
         ? 'gemini-3.8-flash-tts'
+        : activeBaseVoice === 'Fenrir' &&
+          engine === 'gemini-3.8-flash-lite-tts' &&
+          chunks.length >= 2
+        ? 'unlimited-neural'
         : engine);
     let activeRunModel: TtsModelId = preferredModel;
     let lastModelUsed: TtsModelId = preferredModel;
@@ -480,6 +490,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
               bassBoost: activeBassBoost,
               model: modelForChunk,
               customDirection: activeCustomDir,
+              scriptHasUrdu,
             }),
           });
 
@@ -489,12 +500,66 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
               data.audioBase64 as string,
               (data.mimeType as string) || 'audio/wav'
             );
+            const resolvedModel = (data.modelUsed as TtsModelId) || modelForChunk;
+
+            // Never stitch two different voice engines (e.g., Gemini Fenrir + Unlimited Neural) in one file:
+            // if Gemini quota fills mid-run, seamlessly unify earlier Gemini chunks onto Unlimited Neural.
+            if (
+              data.failoverReason === 'gemini-quota-reached' &&
+              i > 0 &&
+              chunkModelsUsed.some((m) => m !== 'unlimited-neural')
+            ) {
+              activeRunModel = 'unlimited-neural';
+              failoverNotice =
+                'Unifying all segments onto Unlimited Free Neural voice for 100% consistent narration...';
+              for (let prevIdx = 0; prevIdx < i; prevIdx++) {
+                if (cancelFlagRef.current) break;
+                if (chunkModelsUsed[prevIdx] === 'unlimited-neural') continue;
+                setProgressState({
+                  completedChunks: i,
+                  totalChunks: chunks.length,
+                  completedWords: processedWords,
+                  totalWords,
+                  statusNote: `Matching voice consistency on segment ${prevIdx + 1} of ${chunks.length}...`,
+                });
+                const redoRes = await fetch('/api/tts/synthesize', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    text: chunks[prevIdx].text,
+                    voiceName: activeBaseVoice,
+                    stylePrompt: activeStylePrompt,
+                    mood: activeMood,
+                    accent: activeAccent,
+                    pace: activePace,
+                    expressionLevel: activeExpression,
+                    pauseRhythm: activePause,
+                    acousticProfile: activeAcoustic,
+                    pitchTilt: activePitch,
+                    bassBoost: activeBassBoost,
+                    model: 'unlimited-neural',
+                    customDirection: activeCustomDir,
+                    scriptHasUrdu,
+                  }),
+                });
+                const redoData = await redoRes.json();
+                if (redoRes.ok && redoData.audioBase64) {
+                  synthesizedWavChunks[prevIdx] = await ensureWavBase64(
+                    redoData.audioBase64 as string,
+                    (redoData.mimeType as string) || 'audio/wav'
+                  );
+                  chunkModelsUsed[prevIdx] = 'unlimited-neural';
+                }
+              }
+            }
+
             synthesizedWavChunks.push(safeWav);
-            lastModelUsed = (data.modelUsed as TtsModelId) || modelForChunk;
+            chunkModelsUsed.push(resolvedModel);
+            lastModelUsed = resolvedModel;
             if (data.failoverReason === 'gemini-quota-reached') {
               activeRunModel = 'unlimited-neural';
               failoverNotice =
-                'Gemini daily limit reached — seamlessly continuing with Unlimited Free Neural engine';
+                'Gemini limit reached — seamlessly continuing with Unlimited Free Neural engine';
             }
             processedWords += chunk.wordCount;
             lastCompletedIndex = i;

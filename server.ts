@@ -216,7 +216,7 @@ function buildDeliveryStyle(params: {
   }
   if (bassBoost) {
     parts.push(
-      'Deliver with rich deep bass chest resonance, heavy authoritative low-end warmth, and full broadcast baritone weight.'
+      'Deliver with warm low-end chest resonance and steady, unstrained baritone clarity.'
     );
   }
 
@@ -286,12 +286,35 @@ function escapeXml(str: string): string {
 }
 
 function sanitizeTextForNeuralEngine(rawText: string): string {
-  const cleaned = rawText
+  // Preserve natural sentence pauses across unpunctuated line breaks (common in Urdu scripts)
+  const lines = rawText
+    .replace(/\r\n/g, '\n')
     .replace(/<(breath|gasp)>/gi, '، ')
     .replace(/<laugh>/gi, ' ')
     .replace(/\|(mhm|yeah)\|/gi, ' ')
+    .replace(/[*_`#]+/g, ' ')
+    .split('\n')
+    .map((line) => line.replace(/^\s*[-•–—]\s+/, '').trim())
+    .filter(Boolean);
+
+  const normalizedLines = lines.map((line) => {
+    if (!/[A-Za-z0-9\u0600-\u06FF]/.test(line)) return '';
+    if (/[۔؟.!?،,:;]$/.test(line)) return line;
+    return /[\u0600-\u06FF]/.test(line) ? `${line}۔` : `${line}.`;
+  }).filter(Boolean);
+
+  const cleaned = normalizedLines
+    .join(' ')
+    .replace(/[“”«»]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/،{2,}/g, '،')
+    .replace(/۔{2,}/g, '۔')
     .replace(/\s+/g, ' ')
     .trim();
+
+  if (!/[A-Za-z0-9\u0600-\u06FF]/.test(cleaned)) {
+    return '';
+  }
   return escapeXml(cleaned);
 }
 
@@ -300,15 +323,16 @@ function selectNeuralVoice(params: {
   stylePrompt?: string;
   accent?: string;
   text: string;
+  scriptHasUrdu?: boolean;
 }): string {
-  const { baseVoice, stylePrompt, accent, text } = params;
+  const { baseVoice, stylePrompt, accent, text, scriptHasUrdu } = params;
   const styleLower = (stylePrompt || '').toLowerCase();
   const isFemale =
     baseVoice === 'Kore' ||
     baseVoice === 'Zephyr' ||
     /\bfemale\b|\bwoman\b|\balto\b|\bmezzo\b/.test(styleLower);
 
-  const hasUrdu = /[\u0600-\u06FF]/.test(text);
+  const hasUrdu = /[\u0600-\u06FF]/.test(text) || Boolean(scriptHasUrdu);
 
   if (accent === 'international_english' || (!hasUrdu && accent === 'pakistani_english')) {
     return isFemale ? 'en-US-AriaNeural' : 'en-GB-RyanNeural';
@@ -336,46 +360,40 @@ function mapNeuralProsody(params: {
   bassBoost?: boolean;
   mood?: string;
   baseVoice: BaseVoice;
-}): { rate: number; pitch: string } {
-  const paceMap: Record<string, number> = {
-    slow: 0.8,
-    measured: 0.9,
-    normal: 1.0,
-    brisk: 1.15,
-    fast: 1.3,
+}): { rate: string; pitch: string } {
+  const pacePctMap: Record<string, number> = {
+    slow: -20,
+    measured: -10,
+    normal: 0,
+    brisk: 15,
+    fast: 30,
   };
-  let rate = paceMap[params.pace || 'normal'] ?? 1.0;
+  let ratePct = pacePctMap[params.pace || 'normal'] ?? 0;
   if (params.mood === 'calm' || params.mood === 'poetic' || params.mood === 'whisper') {
-    rate = Math.max(0.75, Number((rate - 0.05).toFixed(2)));
+    ratePct = Math.max(-25, ratePct - 5);
   } else if (params.mood === 'horror') {
-    rate = Math.max(0.72, Number((rate - 0.12).toFixed(2)));
+    ratePct = Math.max(-28, ratePct - 10);
   } else if (params.mood === 'scary') {
-    rate = Math.max(0.74, Number((rate - 0.08).toFixed(2)));
+    ratePct = Math.max(-25, ratePct - 6);
   } else if (params.mood === 'feared') {
-    rate = Math.min(1.4, Number((rate + 0.08).toFixed(2)));
+    ratePct = Math.min(35, ratePct + 8);
   } else if (params.mood === 'energetic' || params.mood === 'news') {
-    rate = Math.min(1.4, Number((rate + 0.04).toFixed(2)));
+    ratePct = Math.min(35, ratePct + 4);
   }
 
-  let pitchHz = 0;
-  if (params.pitchTilt === 'deeper') pitchHz -= 6;
-  if (params.pitchTilt === 'brighter') pitchHz += 6;
-  if (params.bassBoost) pitchHz -= 4;
-  if (params.baseVoice === 'Fenrir') pitchHz -= 3;
-  if (params.baseVoice === 'Zephyr') pitchHz += 3;
-  if (params.mood === 'dramatic') pitchHz -= 3;
-  if (params.mood === 'horror') pitchHz -= 6;
-  if (params.mood === 'scary') pitchHz -= 8;
-  if (params.mood === 'feared') pitchHz += 5;
-  if (params.mood === 'cheerful') pitchHz += 4;
+  // Keep Edge neural vocoder pitch clean/unwarped for Salar & bassBoost so long Urdu narration
+  // stays natural and crystal clear; apply deep bass/baritone weight via studio ffmpeg EQ instead.
+  let pitchPct = 0;
+  if (params.pitchTilt === 'deeper') pitchPct -= 3;
+  if (params.pitchTilt === 'brighter') pitchPct += 3;
+  if (params.mood === 'feared') pitchPct += 3;
+  if (params.mood === 'cheerful') pitchPct += 2;
 
-  // Clamp pitch safely so neural voices (especially deep male voices like Salar/Fenrir)
-  // never sound robotic, metallic, or garbled when mood + bass + deeper tilt stack.
-  const clampedPitchHz = Math.max(-12, Math.min(10, pitchHz));
+  const clampedPitchPct = Math.max(-4, Math.min(4, pitchPct));
 
   return {
-    rate,
-    pitch: `${clampedPitchHz >= 0 ? '+' : ''}${clampedPitchHz}Hz`,
+    rate: `${ratePct >= 0 ? '+' : ''}${ratePct}%`,
+    pitch: `${clampedPitchPct >= 0 ? '+' : ''}${clampedPitchPct}%`,
   };
 }
 
@@ -416,24 +434,41 @@ function mp3BufferToWav24kMono(mp3Buffer: Buffer): Promise<Buffer> {
   });
 }
 
-function applyBassBoostToWavBase64(wavBase64: string): Promise<string> {
+function masterStudioWavBase64(
+  wavBase64: string,
+  options: { bassBoost?: boolean; baseVoice?: BaseVoice; isGemini?: boolean }
+): Promise<string> {
+  const { bassBoost, baseVoice, isGemini } = options;
+  const needsBaritoneWarmth = !isGemini && baseVoice === 'Fenrir';
+  if (!bassBoost && !needsBaritoneWarmth && !isGemini) {
+    return Promise.resolve(wavBase64);
+  }
+
   return new Promise((resolve) => {
     const inputBuf = Buffer.from(wavBase64, 'base64');
     if (inputBuf.length < 44) {
       resolve(wavBase64);
       return;
     }
-    const isRiff =
-      inputBuf.subarray(0, 4).toString('ascii') === 'RIFF';
+    const isRiff = inputBuf.subarray(0, 4).toString('ascii') === 'RIFF';
     const inputArgs = isRiff
       ? ['-f', 'wav', '-i', 'pipe:0']
       : ['-f', 's16le', '-ar', '24000', '-ac', '1', '-i', 'pipe:0'];
+
+    let filterChain = 'highpass=f=45,alimiter=limit=0.92';
+    if (bassBoost) {
+      filterChain =
+        'highpass=f=48,lowshelf=g=6.5:f=140:t=q:w=0.75,equalizer=f=230:t=q:w=1.15:g=2.5,acompressor=threshold=-15dB:ratio=2.1:attack=18:release=130,alimiter=limit=0.93';
+    } else if (needsBaritoneWarmth) {
+      filterChain =
+        'highpass=f=50,lowshelf=g=2.5:f=140:t=q:w=0.8,equalizer=f=220:t=q:w=1.2:g=1.5,alimiter=limit=0.93';
+    }
 
     const ff = spawn('ffmpeg', [
       '-y',
       ...inputArgs,
       '-af',
-      'highpass=f=55,lowshelf=g=7:f=145:t=q:w=0.75,equalizer=f=240:t=q:w=1.2:g=3,acompressor=threshold=-14dB:ratio=2.2:attack=15:release=120,alimiter=limit=0.94',
+      filterChain,
       '-ar',
       '24000',
       '-ac',
@@ -449,6 +484,7 @@ function applyBassBoostToWavBase64(wavBase64: string): Promise<string> {
     ]);
     const stdoutChunks: Buffer[] = [];
     ff.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
+    ff.stderr.resume();
     ff.on('error', () => resolve(wavBase64));
     ff.on('close', (code) => {
       if (code === 0 && stdoutChunks.length > 0) {
@@ -524,23 +560,14 @@ function splitNeuralSubChunks(text: string, maxChars = 750): string[] {
 }
 
 function getFallbackVoiceChain(primaryVoice: string): string[] {
-  const fallbacks: Record<string, string[]> = {
-    'ur-PK-AsadNeural': ['ur-PK-AsadNeural', 'ur-PK-AsadNeural', 'ur-PK-AsadNeural', 'ur-IN-SalmanNeural'],
-    'ur-PK-UzmaNeural': ['ur-PK-UzmaNeural', 'ur-PK-UzmaNeural', 'ur-PK-UzmaNeural', 'ur-IN-GulNeural'],
-    'ur-IN-SalmanNeural': ['ur-IN-SalmanNeural', 'ur-IN-SalmanNeural', 'ur-IN-SalmanNeural', 'ur-PK-AsadNeural'],
-    'ur-IN-GulNeural': ['ur-IN-GulNeural', 'ur-IN-GulNeural', 'ur-IN-GulNeural', 'ur-PK-UzmaNeural'],
-    'en-US-AriaNeural': ['en-US-AriaNeural', 'en-US-AriaNeural', 'en-US-AriaNeural', 'en-GB-SoniaNeural'],
-    'en-GB-SoniaNeural': ['en-GB-SoniaNeural', 'en-GB-SoniaNeural', 'en-GB-SoniaNeural', 'en-US-AriaNeural'],
-    'en-GB-RyanNeural': ['en-GB-RyanNeural', 'en-GB-RyanNeural', 'en-GB-RyanNeural', 'en-US-GuyNeural'],
-    'en-US-GuyNeural': ['en-US-GuyNeural', 'en-US-GuyNeural', 'en-US-GuyNeural', 'en-GB-RyanNeural'],
-  };
-  return fallbacks[primaryVoice] || [primaryVoice, primaryVoice, primaryVoice];
+  // Always keep the same speaker across retries so long-form narration never switches voices mid-clip.
+  return [primaryVoice, primaryVoice, primaryVoice, primaryVoice];
 }
 
 async function synthesizeSingleNeuralSegment(
   rawSegment: string,
   neuralVoice: string,
-  prosody: { rate: number; pitch: string }
+  prosody: { rate: string; pitch: string }
 ): Promise<string> {
   const safeText = sanitizeTextForNeuralEngine(rawSegment);
   if (!safeText) return '';
@@ -558,7 +585,7 @@ async function synthesizeSingleNeuralSegment(
     try {
       await tts.setMetadata(attemptVoice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
       const streamOpts =
-        prosody.rate === 1 && prosody.pitch === '+0Hz'
+        prosody.rate === '+0%' && prosody.pitch === '+0%'
           ? {}
           : { rate: prosody.rate, pitch: prosody.pitch };
 
@@ -615,6 +642,7 @@ async function synthesizeUnlimitedNeural(params: {
   bassBoost?: boolean;
   mood?: string;
   forceVoiceId?: string;
+  scriptHasUrdu?: boolean;
 }): Promise<string> {
   const cleanedRaw = params.text.trim();
   if (!cleanedRaw) {
@@ -628,6 +656,7 @@ async function synthesizeUnlimitedNeural(params: {
       stylePrompt: params.stylePrompt,
       accent: params.accent,
       text: cleanedRaw,
+      scriptHasUrdu: params.scriptHasUrdu,
     });
 
   const prosody = mapNeuralProsody({
@@ -638,7 +667,9 @@ async function synthesizeUnlimitedNeural(params: {
     baseVoice: params.baseVoice,
   });
 
-  const subSegments = splitNeuralSubChunks(cleanedRaw, 550);
+  const subSegments = splitNeuralSubChunks(cleanedRaw, 500).filter((seg) =>
+    /[A-Za-z0-9\u0600-\u06FF]/.test(seg)
+  );
   const wavList: string[] = [];
   for (const seg of subSegments) {
     const wavB64 = await synthesizeSingleNeuralSegment(seg, neuralVoice, prosody);
@@ -891,6 +922,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
         bassBoost,
         model,
         customDirection,
+        scriptHasUrdu,
       } = req.body as {
         text?: string;
         voiceName?: string;
@@ -905,6 +937,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
         bassBoost?: boolean;
         model?: string;
         customDirection?: string;
+        scriptHasUrdu?: boolean;
       };
 
       if (!text || !text.trim()) {
@@ -924,8 +957,13 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
           pitchTilt,
           bassBoost,
           mood,
+          scriptHasUrdu,
         });
-        const wavBase64 = bassBoost ? await applyBassBoostToWavBase64(rawWav) : rawWav;
+        const wavBase64 = await masterStudioWavBase64(rawWav, {
+          bassBoost,
+          baseVoice: selectedVoice,
+          isGemini: false,
+        });
         return res.json({
           audioBase64: wavBase64,
           mimeType: 'audio/wav',
@@ -1010,8 +1048,13 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
                   pitchTilt,
                   bassBoost,
                   mood,
+                  scriptHasUrdu,
                 });
-                const wavBase64 = bassBoost ? await applyBassBoostToWavBase64(rawWav) : rawWav;
+                const wavBase64 = await masterStudioWavBase64(rawWav, {
+                  bassBoost,
+                  baseVoice: selectedVoice,
+                  isGemini: false,
+                });
                 return res.json({
                   audioBase64: wavBase64,
                   mimeType: 'audio/wav',
@@ -1031,8 +1074,13 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
               pitchTilt,
               bassBoost,
               mood,
+              scriptHasUrdu,
             });
-            const wavBase64 = bassBoost ? await applyBassBoostToWavBase64(rawWav) : rawWav;
+            const wavBase64 = await masterStudioWavBase64(rawWav, {
+              bassBoost,
+              baseVoice: selectedVoice,
+              isGemini: false,
+            });
             return res.json({
               audioBase64: wavBase64,
               mimeType: 'audio/wav',
@@ -1056,9 +1104,11 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
       }
 
       const normalizedWavBase64 = ensureServerWav24kMono(base64Audio);
-      const finalAudioBase64 = bassBoost
-        ? await applyBassBoostToWavBase64(normalizedWavBase64)
-        : normalizedWavBase64;
+      const finalAudioBase64 = await masterStudioWavBase64(normalizedWavBase64, {
+        bassBoost,
+        baseVoice: selectedVoice,
+        isGemini: true,
+      });
 
       return res.json({
         audioBase64: finalAudioBase64,

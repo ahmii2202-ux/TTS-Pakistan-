@@ -47,7 +47,7 @@ export function splitTextIntoSpeechChunks(
   const flushChunk = () => {
     if (currentParts.length === 0) return;
     const text = currentParts.join(' ').trim();
-    if (text) {
+    if (text && /[A-Za-z0-9\u0600-\u06FF]/.test(text)) {
       chunks.push({
         index: chunks.length,
         text,
@@ -59,6 +59,9 @@ export function splitTextIntoSpeechChunks(
   };
 
   for (const sentence of sentences) {
+    if (!/[A-Za-z0-9\u0600-\u06FF]/.test(sentence)) {
+      continue;
+    }
     const sentenceWords = countWords(sentence);
 
     // If a single sentence itself exceeds maxWordsPerChunk (e.g., unpunctuated text),
@@ -67,12 +70,14 @@ export function splitTextIntoSpeechChunks(
       flushChunk();
       const words = sentence.split(/\s+/);
       for (let i = 0; i < words.length; i += maxWordsPerChunk) {
-        const slice = words.slice(i, i + maxWordsPerChunk).join(' ');
-        chunks.push({
-          index: chunks.length,
-          text: slice,
-          wordCount: countWords(slice),
-        });
+        const slice = words.slice(i, i + maxWordsPerChunk).join(' ').trim();
+        if (slice && /[A-Za-z0-9\u0600-\u06FF]/.test(slice)) {
+          chunks.push({
+            index: chunks.length,
+            text: slice,
+            wordCount: countWords(slice),
+          });
+        }
       }
       continue;
     }
