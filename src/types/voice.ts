@@ -52,6 +52,7 @@ export interface SpeechSynthesisSettings {
   pauseRhythm: PauseRhythm;
   acousticProfile: StudioAcousticProfile;
   pitchTilt: PitchTilt;
+  bassBoost?: boolean;
   engine: TtsModelId;
   customDirection: string;
 }

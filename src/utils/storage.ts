@@ -21,6 +21,7 @@ export interface SynthesisCheckpoint {
   pauseRhythm: string;
   acousticProfile: string;
   pitchTilt: string;
+  bassBoost?: boolean;
   modelUsed: string;
   customDirection: string;
   totalChunks: number;

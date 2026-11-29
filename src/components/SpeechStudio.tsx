@@ -37,6 +37,7 @@ import {
 } from '../types/voice';
 import {
   analyzeAudioPeaks,
+  ensureWavBase64,
   formatTime,
   hasUrduScript,
   mergeWavBase64Chunks,
@@ -61,6 +62,7 @@ interface SavedDraft {
   pauseRhythm: PauseRhythm;
   acousticProfile: StudioAcousticProfile;
   pitchTilt: PitchTilt;
+  bassBoost?: boolean;
   engine: TtsModelId;
   customDirection: string;
 }
@@ -108,6 +110,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
     initialDraft.acousticProfile || 'condenser_warm'
   );
   const [pitchTilt, setPitchTilt] = useState<PitchTilt>(initialDraft.pitchTilt || 'natural');
+  const [bassBoost, setBassBoost] = useState<boolean>(initialDraft.bassBoost ?? false);
   const [engine, setEngine] = useState<TtsModelId>(
     initialDraft.engine || 'gemini-3.8-flash-lite-tts'
   );
@@ -153,6 +156,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
         pauseRhythm,
         acousticProfile,
         pitchTilt,
+        bassBoost,
         engine,
         customDirection,
       };
@@ -169,6 +173,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
     pauseRhythm,
     acousticProfile,
     pitchTilt,
+    bassBoost,
     engine,
     customDirection,
   ]);
@@ -200,7 +205,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
   const effectiveDir = textDir === 'auto' ? (isUrdu ? 'rtl' : 'ltr') : textDir;
 
   const wordCount = useMemo(() => countWords(scriptText), [scriptText]);
-  const activeChunkSize = engine === 'unlimited-neural' ? 360 : 190;
+  const activeChunkSize = engine === 'unlimited-neural' ? 280 : 125;
   const plannedChunks = useMemo(
     () => splitTextIntoSpeechChunks(scriptText, activeChunkSize),
     [scriptText, activeChunkSize]
@@ -315,7 +320,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
     }
 
     const chunkWordLimit = resumeCheckpoint
-      ? resumeCheckpoint.chunkWordLimit || 190
+      ? resumeCheckpoint.chunkWordLimit || 125
       : activeChunkSize;
     const chunks = splitTextIntoSpeechChunks(sourceText, chunkWordLimit);
     if (chunks.length === 0) return;
@@ -346,6 +351,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
     const activePause = resumeCheckpoint?.pauseRhythm || pauseRhythm;
     const activeAcoustic = resumeCheckpoint?.acousticProfile || acousticProfile;
     const activePitch = resumeCheckpoint?.pitchTilt || pitchTilt;
+    const activeBassBoost = resumeCheckpoint?.bassBoost ?? bassBoost;
     const activeCustomDir = resumeCheckpoint?.customDirection ?? customDirection;
 
     const preferredModel: TtsModelId =
@@ -383,6 +389,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
         pauseRhythm: activePause,
         acousticProfile: activeAcoustic,
         pitchTilt: activePitch,
+        bassBoost: activeBassBoost,
         modelUsed: lastModelUsed,
         customDirection: activeCustomDir,
         totalChunks: chunks.length,
@@ -470,6 +477,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
               pauseRhythm: activePause,
               acousticProfile: activeAcoustic,
               pitchTilt: activePitch,
+              bassBoost: activeBassBoost,
               model: modelForChunk,
               customDirection: activeCustomDir,
             }),
@@ -477,7 +485,11 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
 
           const data = await res.json();
           if (res.ok) {
-            synthesizedWavChunks.push(data.audioBase64 as string);
+            const safeWav = await ensureWavBase64(
+              data.audioBase64 as string,
+              (data.mimeType as string) || 'audio/wav'
+            );
+            synthesizedWavChunks.push(safeWav);
             lastModelUsed = (data.modelUsed as TtsModelId) || modelForChunk;
             if (data.failoverReason === 'gemini-quota-reached') {
               activeRunModel = 'unlimited-neural';
@@ -1088,6 +1100,30 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-recessed border border-line">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                Deep Voice Bass (Bhari Awaz)
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                Warm low-end chest resonance
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={bassBoost}
+              onClick={() => setBassBoost((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                bassBoost
+                  ? 'bg-accent text-white'
+                  : 'bg-panel border border-line text-slate-600 dark:text-slate-300 hover:border-accent-bar'
+              }`}
+            >
+              <span>{bassBoost ? 'ON' : 'OFF'}</span>
+            </button>
           </div>
 
           <div>

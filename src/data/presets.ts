@@ -77,13 +77,13 @@ export const PRESET_VOICES: VoiceProfile[] = [
     origin: 'preset',
     baseVoice: 'Fenrir',
     stylePrompt:
-      'Rich, commanding dramatic male voice for cinema trailers, historical Urdu epics, and high-impact narration. Gravitas-filled delivery, resonant low register, and controlled dramatic intensity.',
+      'Deep, commanding Pakistani male narrator voice with steady, resonant baritone depth. Clear Urdu articulation, composed narrative flow without vocal strain or shouting, and consistent pacing across long passages.',
     language: 'Urdu & English',
     genderTimbre: 'Commanding Bass Male',
-    pitchProfile: 'Deep Dramatic Bass',
-    paceProfile: 'Deliberate Gravitas',
+    pitchProfile: 'Deep Steady Baritone',
+    paceProfile: 'Measured & Steady',
     accentNotes: 'Classical Dramatic Urdu',
-    timbreSummary: 'Dramatic narration & epic trailers',
+    timbreSummary: 'Deep steady long-form narrator',
     createdAt: 1700000005000,
   },
 ];

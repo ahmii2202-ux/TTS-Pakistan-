@@ -97,6 +97,7 @@ function buildDeliveryStyle(params: {
   pauseRhythm?: string;
   acousticProfile?: string;
   pitchTilt?: string;
+  bassBoost?: boolean;
   customDirection?: string;
   text: string;
 }): string {
@@ -109,6 +110,7 @@ function buildDeliveryStyle(params: {
     pauseRhythm,
     acousticProfile,
     pitchTilt,
+    bassBoost,
     customDirection,
     text,
   } = params;
@@ -211,6 +213,11 @@ function buildDeliveryStyle(params: {
   }
   if (pitchTilt && pitchDirectives[pitchTilt]) {
     parts.push(pitchDirectives[pitchTilt]);
+  }
+  if (bassBoost) {
+    parts.push(
+      'Deliver with rich deep bass chest resonance, heavy authoritative low-end warmth, and full broadcast baritone weight.'
+    );
   }
 
   if (hasUrduScript) {
@@ -326,6 +333,7 @@ function selectNeuralVoice(params: {
 function mapNeuralProsody(params: {
   pace?: string;
   pitchTilt?: string;
+  bassBoost?: boolean;
   mood?: string;
   baseVoice: BaseVoice;
 }): { rate: number; pitch: string } {
@@ -350,19 +358,24 @@ function mapNeuralProsody(params: {
   }
 
   let pitchHz = 0;
-  if (params.pitchTilt === 'deeper') pitchHz -= 12;
-  if (params.pitchTilt === 'brighter') pitchHz += 12;
-  if (params.baseVoice === 'Fenrir') pitchHz -= 6;
-  if (params.baseVoice === 'Zephyr') pitchHz += 4;
-  if (params.mood === 'dramatic') pitchHz -= 6;
-  if (params.mood === 'horror') pitchHz -= 14;
-  if (params.mood === 'scary') pitchHz -= 18;
-  if (params.mood === 'feared') pitchHz += 10;
-  if (params.mood === 'cheerful') pitchHz += 6;
+  if (params.pitchTilt === 'deeper') pitchHz -= 6;
+  if (params.pitchTilt === 'brighter') pitchHz += 6;
+  if (params.bassBoost) pitchHz -= 4;
+  if (params.baseVoice === 'Fenrir') pitchHz -= 3;
+  if (params.baseVoice === 'Zephyr') pitchHz += 3;
+  if (params.mood === 'dramatic') pitchHz -= 3;
+  if (params.mood === 'horror') pitchHz -= 6;
+  if (params.mood === 'scary') pitchHz -= 8;
+  if (params.mood === 'feared') pitchHz += 5;
+  if (params.mood === 'cheerful') pitchHz += 4;
+
+  // Clamp pitch safely so neural voices (especially deep male voices like Salar/Fenrir)
+  // never sound robotic, metallic, or garbled when mood + bass + deeper tilt stack.
+  const clampedPitchHz = Math.max(-12, Math.min(10, pitchHz));
 
   return {
     rate,
-    pitch: `${pitchHz >= 0 ? '+' : ''}${pitchHz}Hz`,
+    pitch: `${clampedPitchHz >= 0 ? '+' : ''}${clampedPitchHz}Hz`,
   };
 }
 
@@ -401,6 +414,74 @@ function mp3BufferToWav24kMono(mp3Buffer: Buffer): Promise<Buffer> {
     });
     ff.stdin.end(mp3Buffer);
   });
+}
+
+function applyBassBoostToWavBase64(wavBase64: string): Promise<string> {
+  return new Promise((resolve) => {
+    const inputBuf = Buffer.from(wavBase64, 'base64');
+    if (inputBuf.length < 44) {
+      resolve(wavBase64);
+      return;
+    }
+    const isRiff =
+      inputBuf.subarray(0, 4).toString('ascii') === 'RIFF';
+    const inputArgs = isRiff
+      ? ['-f', 'wav', '-i', 'pipe:0']
+      : ['-f', 's16le', '-ar', '24000', '-ac', '1', '-i', 'pipe:0'];
+
+    const ff = spawn('ffmpeg', [
+      '-y',
+      ...inputArgs,
+      '-af',
+      'highpass=f=55,lowshelf=g=7:f=145:t=q:w=0.75,equalizer=f=240:t=q:w=1.2:g=3,acompressor=threshold=-14dB:ratio=2.2:attack=15:release=120,alimiter=limit=0.94',
+      '-ar',
+      '24000',
+      '-ac',
+      '1',
+      '-c:a',
+      'pcm_s16le',
+      '-bitexact',
+      '-map_metadata',
+      '-1',
+      '-f',
+      'wav',
+      'pipe:1',
+    ]);
+    const stdoutChunks: Buffer[] = [];
+    ff.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
+    ff.on('error', () => resolve(wavBase64));
+    ff.on('close', (code) => {
+      if (code === 0 && stdoutChunks.length > 0) {
+        resolve(Buffer.concat(stdoutChunks).toString('base64'));
+      } else {
+        resolve(wavBase64);
+      }
+    });
+    ff.stdin.end(inputBuf);
+  });
+}
+
+function ensureServerWav24kMono(audioBase64: string): string {
+  const inputBuf = Buffer.from(audioBase64, 'base64');
+  if (inputBuf.length >= 12 && inputBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return audioBase64;
+  }
+  const pcmLen = inputBuf.length;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcmLen, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(24000, 24);
+  header.writeUInt32LE(48000, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcmLen, 40);
+  return Buffer.concat([header, inputBuf]).toString('base64');
 }
 
 function splitNeuralSubChunks(text: string, maxChars = 750): string[] {
@@ -444,14 +525,14 @@ function splitNeuralSubChunks(text: string, maxChars = 750): string[] {
 
 function getFallbackVoiceChain(primaryVoice: string): string[] {
   const fallbacks: Record<string, string[]> = {
-    'ur-PK-AsadNeural': ['ur-PK-AsadNeural', 'ur-PK-AsadNeural', 'ur-IN-SalmanNeural', 'ur-PK-AsadNeural'],
-    'ur-PK-UzmaNeural': ['ur-PK-UzmaNeural', 'ur-PK-UzmaNeural', 'ur-IN-GulNeural', 'ur-PK-UzmaNeural'],
-    'ur-IN-SalmanNeural': ['ur-IN-SalmanNeural', 'ur-IN-SalmanNeural', 'ur-PK-AsadNeural'],
-    'ur-IN-GulNeural': ['ur-IN-GulNeural', 'ur-IN-GulNeural', 'ur-PK-UzmaNeural'],
-    'en-US-AriaNeural': ['en-US-AriaNeural', 'en-US-AriaNeural', 'en-GB-SoniaNeural'],
-    'en-GB-SoniaNeural': ['en-GB-SoniaNeural', 'en-GB-SoniaNeural', 'en-US-AriaNeural'],
-    'en-GB-RyanNeural': ['en-GB-RyanNeural', 'en-GB-RyanNeural', 'en-US-GuyNeural'],
-    'en-US-GuyNeural': ['en-US-GuyNeural', 'en-US-GuyNeural', 'en-GB-RyanNeural'],
+    'ur-PK-AsadNeural': ['ur-PK-AsadNeural', 'ur-PK-AsadNeural', 'ur-PK-AsadNeural', 'ur-IN-SalmanNeural'],
+    'ur-PK-UzmaNeural': ['ur-PK-UzmaNeural', 'ur-PK-UzmaNeural', 'ur-PK-UzmaNeural', 'ur-IN-GulNeural'],
+    'ur-IN-SalmanNeural': ['ur-IN-SalmanNeural', 'ur-IN-SalmanNeural', 'ur-IN-SalmanNeural', 'ur-PK-AsadNeural'],
+    'ur-IN-GulNeural': ['ur-IN-GulNeural', 'ur-IN-GulNeural', 'ur-IN-GulNeural', 'ur-PK-UzmaNeural'],
+    'en-US-AriaNeural': ['en-US-AriaNeural', 'en-US-AriaNeural', 'en-US-AriaNeural', 'en-GB-SoniaNeural'],
+    'en-GB-SoniaNeural': ['en-GB-SoniaNeural', 'en-GB-SoniaNeural', 'en-GB-SoniaNeural', 'en-US-AriaNeural'],
+    'en-GB-RyanNeural': ['en-GB-RyanNeural', 'en-GB-RyanNeural', 'en-GB-RyanNeural', 'en-US-GuyNeural'],
+    'en-US-GuyNeural': ['en-US-GuyNeural', 'en-US-GuyNeural', 'en-US-GuyNeural', 'en-GB-RyanNeural'],
   };
   return fallbacks[primaryVoice] || [primaryVoice, primaryVoice, primaryVoice];
 }
@@ -531,6 +612,7 @@ async function synthesizeUnlimitedNeural(params: {
   accent?: string;
   pace?: string;
   pitchTilt?: string;
+  bassBoost?: boolean;
   mood?: string;
   forceVoiceId?: string;
 }): Promise<string> {
@@ -551,11 +633,12 @@ async function synthesizeUnlimitedNeural(params: {
   const prosody = mapNeuralProsody({
     pace: params.pace,
     pitchTilt: params.pitchTilt,
+    bassBoost: params.bassBoost,
     mood: params.mood,
     baseVoice: params.baseVoice,
   });
 
-  const subSegments = splitNeuralSubChunks(cleanedRaw, 750);
+  const subSegments = splitNeuralSubChunks(cleanedRaw, 550);
   const wavList: string[] = [];
   for (const seg of subSegments) {
     const wavB64 = await synthesizeSingleNeuralSegment(seg, neuralVoice, prosody);
@@ -605,7 +688,7 @@ function mergeServerWavBase64List(wavBase64List: string[]): string {
   return out.toString('base64');
 }
 
-async function startServer() {
+export async function createApp() {
   const app = express();
   app.use(express.json({ limit: '50mb' }));
 
@@ -805,6 +888,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
         pauseRhythm,
         acousticProfile,
         pitchTilt,
+        bassBoost,
         model,
         customDirection,
       } = req.body as {
@@ -818,6 +902,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
         pauseRhythm?: string;
         acousticProfile?: string;
         pitchTilt?: string;
+        bassBoost?: boolean;
         model?: string;
         customDirection?: string;
       };
@@ -830,15 +915,17 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
 
       // Direct Unlimited Free Neural mode (zero API quota limits, 100,000+ words ready)
       if (model === 'unlimited-neural') {
-        const wavBase64 = await synthesizeUnlimitedNeural({
+        const rawWav = await synthesizeUnlimitedNeural({
           text: text.trim(),
           baseVoice: selectedVoice,
           stylePrompt,
           accent,
           pace,
           pitchTilt,
+          bassBoost,
           mood,
         });
+        const wavBase64 = bassBoost ? await applyBassBoostToWavBase64(rawWav) : rawWav;
         return res.json({
           audioBase64: wavBase64,
           mimeType: 'audio/wav',
@@ -863,6 +950,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
         pauseRhythm,
         acousticProfile,
         pitchTilt,
+        bassBoost,
         customDirection,
         text,
       });
@@ -913,15 +1001,17 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
             } catch (secondaryErr) {
               const secMsg = (secondaryErr as { message?: string })?.message || '';
               if (secMsg.includes('429') || secMsg.includes('RESOURCE_EXHAUSTED')) {
-                const wavBase64 = await synthesizeUnlimitedNeural({
+                const rawWav = await synthesizeUnlimitedNeural({
                   text: text.trim(),
                   baseVoice: selectedVoice,
                   stylePrompt,
                   accent,
                   pace,
                   pitchTilt,
+                  bassBoost,
                   mood,
                 });
+                const wavBase64 = bassBoost ? await applyBassBoostToWavBase64(rawWav) : rawWav;
                 return res.json({
                   audioBase64: wavBase64,
                   mimeType: 'audio/wav',
@@ -932,15 +1022,17 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
               throw secondaryErr;
             }
           } else {
-            const wavBase64 = await synthesizeUnlimitedNeural({
+            const rawWav = await synthesizeUnlimitedNeural({
               text: text.trim(),
               baseVoice: selectedVoice,
               stylePrompt,
               accent,
               pace,
               pitchTilt,
+              bassBoost,
               mood,
             });
+            const wavBase64 = bassBoost ? await applyBassBoostToWavBase64(rawWav) : rawWav;
             return res.json({
               audioBase64: wavBase64,
               mimeType: 'audio/wav',
@@ -963,9 +1055,14 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
         });
       }
 
+      const normalizedWavBase64 = ensureServerWav24kMono(base64Audio);
+      const finalAudioBase64 = bassBoost
+        ? await applyBassBoostToWavBase64(normalizedWavBase64)
+        : normalizedWavBase64;
+
       return res.json({
-        audioBase64: base64Audio,
-        mimeType: audioPart?.inlineData?.mimeType || 'audio/wav',
+        audioBase64: finalAudioBase64,
+        mimeType: 'audio/wav',
         modelUsed: chosenModel,
       });
     } catch (error) {
@@ -1101,26 +1198,34 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
     }
   });
 
-  if (process.env.NODE_ENV === 'production') {
-    const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
-  } else {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
+  if (!process.env.VERCEL) {
+    if (process.env.NODE_ENV === 'production') {
+      const distPath = path.resolve(__dirname, 'dist');
+      app.use(express.static(distPath));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distPath, 'index.html'));
+      });
+    } else {
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    }
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`SadaStudio server listening on http://0.0.0.0:${PORT}`);
-  });
+  return app;
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  createApp()
+    .then((app) => {
+      app.listen(PORT, '0.0.0.0', () => {
+        console.log(`SadaStudio server listening on http://0.0.0.0:${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to start server:', err);
+      process.exit(1);
+    });
+}

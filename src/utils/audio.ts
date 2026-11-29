@@ -173,7 +173,9 @@ export async function ensureWavBase64(base64: string, mimeType = 'audio/wav'): P
     return base64;
   }
 
-  const blob = new Blob([raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)], {
+  const copy = new Uint8Array(raw.length);
+  copy.set(raw);
+  const blob = new Blob([copy], {
     type: mimeType || 'audio/mpeg',
   });
   const arrayBuffer = await blob.arrayBuffer();
