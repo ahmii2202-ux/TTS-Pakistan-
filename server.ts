@@ -220,7 +220,7 @@ function buildDeliveryStyle(params: {
     );
   }
 
-  if (hasUrduScript) {
+  if (hasUrduScript || isLikelyRomanUrdu(text)) {
     parts.push(
       'Pronounce all Urdu words with authentic Pakistani Urdu phonetics, clear aspirated consonants (بھ، پھ، تھ، کھ، گھ), crisp retroflexes (ٹ، ڈ، ڑ), and natural Urdu sentence intonation.'
     );
@@ -285,6 +285,653 @@ function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
+const UNAMBIGUOUS_ROMAN_URDU_RE =
+  /\b(hai|hain|tha|thi|theen|hoon|nahi|nhi|kya|kyun|kyunki|kyunke|kyu|kaise|kab|kahan|kaun|mein|aur|ko|ka|ki|ke|se|bhi|abi|abhi|aap|hum|tum|woh|yeh|karna|krna|karta|krta|karti|krti|karo|kro|karen|kren|kiya|kiye|hua|hui|hue|raha|rahi|rahe|rha|rhi|rhe|bolrha|bolrhi|bolrhe|borha|borhi|karha|karhi|karhe|krrha|krrhi|jarha|jarhi|jarhe|arha|arhi|arhe|aarha|aarhi|horha|horhi|horhe|gaya|gayi|gaye|hogaya|hogayi|hogaye|diya|liya|dekha|dekho|suna|suno|bola|bolo|batao|baat|din|raat|waqt|dil|dunya|duniya|zindagi|ghar|kahani|awaz|aawaz|awazen|khamosh|andhera|andhere|roshni|bohat|bahut|boht|theek|acha|achi|achy|yaar|yar|bhai|dost|kuch|koi|aik|ek|lekin|magar|phir|phr|jab|tab|agar|agr|toh|apna|apni|apne|mera|meri|mere|tera|teri|tere|uska|uski|uske|iska|iski|iske|hamara|tumhara|mujhe|mjhe|tujhe|tjhe|usay|usey|jahan|wahan|yahan|aisa|aisi|aise|kaisa|kaisi|salam|shukriya|baje|wala|wali|wale|samajh|samjho|pata|chala|chalo|chal|chalta|chalti|laga|lagi|lage|mila|mili|mile|haveli|darwaza|khud|sath|kamre|peeche|kisi|bhari|achanak|purani|saaye|qadmon|sunai|aankhein|surkh|ghoor|sahi|urdu|salar|angrais|angraiz|pagal|bana|bani|bane|bilkul|chahiye|kabhi|ismai|usmai|kardo|karlo|kardiya|subah|shaam|matlab|isliye|waise|khatarnak|qabristan|sannata|ghabra|paas|tez|ajeeb|khaufnak|shayad|zaroor|madad|hona|jana|aana|lena|dena)\b/gi;
+
+function isLikelyRomanUrdu(text: string, accent?: string): boolean {
+  if (!text) return false;
+  if (accent === 'international_english' || accent === 'pakistani_english') return false;
+  // Strip any existing Urdu script so mixed Urdu + Roman Urdu text still detects Roman Urdu
+  const latinOnly = text.replace(/[\u0600-\u06FF]+/g, ' ').trim();
+  if (!latinOnly || !/[A-Za-z]/.test(latinOnly)) return false;
+  const matches = latinOnly.match(UNAMBIGUOUS_ROMAN_URDU_RE);
+  if (!matches) return false;
+  const wordCount = latinOnly.split(/\s+/).filter((w) => /[A-Za-z]/.test(w)).length;
+  return wordCount <= 6 ? matches.length >= 1 : matches.length >= 2;
+}
+
+const ROMAN_URDU_WORD_MAP: Record<string, string> = {
+  hai: 'ہے',
+  hain: 'ہیں',
+  tha: 'تھا',
+  thi: 'تھی',
+  the: 'تھے',
+  theen: 'تھیں',
+  hoon: 'ہوں',
+  ho: 'ہو',
+  nahi: 'نہیں',
+  nhi: 'نہیں',
+  na: 'نہ',
+  kya: 'کیا',
+  kyun: 'کیوں',
+  kaise: 'کیسے',
+  kab: 'کب',
+  kahan: 'کہاں',
+  kaun: 'کون',
+  kon: 'کون',
+  mein: 'میں',
+  main: 'میں',
+  aur: 'اور',
+  ya: 'یا',
+  ko: 'کو',
+  ka: 'کا',
+  ki: 'کی',
+  ke: 'کے',
+  se: 'سے',
+  pe: 'پہ',
+  par: 'پر',
+  per: 'پر',
+  tak: 'تک',
+  bhi: 'بھی',
+  abhi: 'ابھی',
+  abi: 'ابھی',
+  aap: 'آپ',
+  ap: 'آپ',
+  hum: 'ہم',
+  tum: 'تم',
+  woh: 'وہ',
+  wo: 'وہ',
+  yeh: 'یہ',
+  ye: 'یہ',
+  is: 'اس',
+  us: 'اس',
+  un: 'ان',
+  in: 'ان',
+  kar: 'کر',
+  karna: 'کرنا',
+  karta: 'کرتا',
+  karti: 'کرتی',
+  karo: 'کرو',
+  kiya: 'کیا',
+  kiye: 'کیے',
+  hua: 'ہوا',
+  hui: 'ہوئی',
+  hue: 'ہوئے',
+  raha: 'رہا',
+  rahi: 'رہی',
+  rahe: 'رہے',
+  rha: 'رہا',
+  rhi: 'رہی',
+  rhe: 'رہے',
+  gaya: 'گیا',
+  gayi: 'گئی',
+  gaye: 'گئے',
+  diya: 'دیا',
+  liya: 'لیا',
+  dekh: 'دیکھ',
+  dekha: 'دیکھا',
+  sun: 'سن',
+  suna: 'سنا',
+  sunai: 'سنائی',
+  bol: 'بول',
+  bola: 'بولا',
+  baat: 'بات',
+  din: 'دن',
+  raat: 'رات',
+  waqt: 'وقت',
+  dil: 'دل',
+  dunya: 'دنیا',
+  zindagi: 'زندگی',
+  log: 'لوگ',
+  ghar: 'گھر',
+  gaon: 'گاؤں',
+  shahar: 'شہر',
+  kahani: 'کہانی',
+  awaz: 'آواز',
+  aawaz: 'آواز',
+  khamosh: 'خاموش',
+  andhera: 'اندھیرا',
+  andhere: 'اندھیرے',
+  roshni: 'روشنی',
+  bohat: 'بہت',
+  bahut: 'بہت',
+  boht: 'بہت',
+  theek: 'ٹھیک',
+  acha: 'اچھا',
+  achi: 'اچھی',
+  achy: 'اچھے',
+  yaar: 'یار',
+  yar: 'یار',
+  bhai: 'بھائی',
+  sab: 'سب',
+  kuch: 'کچھ',
+  koi: 'کوئی',
+  aik: 'ایک',
+  ek: 'ایک',
+  do: 'دو',
+  teen: 'تین',
+  lekin: 'لیکن',
+  magar: 'مگر',
+  phir: 'پھر',
+  phr: 'پھر',
+  jab: 'جب',
+  tab: 'تب',
+  agar: 'اگر',
+  agr: 'اگر',
+  to: 'تو',
+  toh: 'تو',
+  apna: 'اپنا',
+  apni: 'اپنی',
+  apne: 'اپنے',
+  mera: 'میرا',
+  meri: 'میری',
+  mere: 'میرے',
+  tera: 'تیرا',
+  teri: 'تیری',
+  tere: 'تیرے',
+  uska: 'اس کا',
+  uski: 'اس کی',
+  uske: 'اس کے',
+  hamara: 'ہمارا',
+  tumhara: 'تمہارا',
+  mujhe: 'مجھے',
+  tujhe: 'تجھے',
+  usay: 'اسے',
+  usey: 'اسے',
+  jahan: 'جہاں',
+  wahan: 'وہاں',
+  yahan: 'یہاں',
+  aisa: 'ایسا',
+  aisi: 'ایسی',
+  aise: 'ایسے',
+  kaisa: 'کیسا',
+  kaisi: 'کیسی',
+  salam: 'سلام',
+  shukriya: 'شکریہ',
+  baje: 'بجے',
+  achanak: 'اچانک',
+  purani: 'پرانی',
+  haveli: 'حویلی',
+  bhari: 'بھاری',
+  darwaza: 'دروازہ',
+  khud: 'خود',
+  khul: 'کھل',
+  thandi: 'ٹھنڈی',
+  hawa: 'ہوا',
+  sath: 'ساتھ',
+  kamre: 'کمرے',
+  saaye: 'سائے',
+  peeche: 'پیچھے',
+  kisi: 'کسی',
+  qadmon: 'قدموں',
+  di: 'دی',
+  ne: 'نے',
+  mur: 'مڑ',
+  surkh: 'سرخ',
+  aankhein: 'آنکھیں',
+  ghoor: 'گھور',
+  sahi: 'صحیح',
+  urdu: 'اردو',
+  salar: 'سالار',
+  angrais: 'انگریز',
+  angraiz: 'انگریز',
+  pagal: 'پاگل',
+  bana: 'بنا',
+  bani: 'بنی',
+  bane: 'بنے',
+  aye: 'آئے',
+  aaye: 'آئے',
+  jaye: 'جائے',
+  jaaye: 'جائے',
+  bilkul: 'بالکل',
+  chahiye: 'چاہیے',
+  kabhi: 'کبھی',
+  kyunki: 'کیونکہ',
+  kyunke: 'کیونکہ',
+  samajh: 'سمجھ',
+  pata: 'پتا',
+  dost: 'دوست',
+  matlab: 'مطلب',
+  isliye: 'اس لیے',
+  waise: 'ویسے',
+  subah: 'صبح',
+  shaam: 'شام',
+};
+
+const EXACT_URDU_WORD_OVERRIDES: Record<string, string> = {
+  bhari: 'بھاری',
+  sunai: 'سنائی',
+  mur: 'مڑ',
+  ghoor: 'گھور',
+  saaye: 'سائے',
+  sahi: 'صحیح',
+  angrais: 'انگریز',
+  angraiz: 'انگریز',
+  urdu: 'اردو',
+  salar: 'سالار',
+  pagal: 'پاگل',
+  bilkul: 'بالکل',
+  bhi: 'بھی',
+  hai: 'ہے',
+  hain: 'ہیں',
+  nahi: 'نہیں',
+  nayi: 'نئی',
+  naye: 'نئے',
+  naya: 'نیا',
+  aaye: 'آئے',
+  aye: 'آئے',
+  bohat: 'بہت',
+  bahut: 'بہت',
+  aayi: 'آئی',
+  ayi: 'آئی',
+  gayi: 'گئی',
+  gyi: 'گئی',
+  hui: 'ہوئی',
+  huwi: 'ہوئی',
+  kyun: 'کیوں',
+  kyu: 'کیوں',
+  awazen: 'آوازیں',
+  khatarnak: 'خطرناک',
+  qabristan: 'قبرستان',
+  sannata: 'سناٹا',
+  paas: 'پاس',
+  tez: 'تیز',
+  ajeeb: 'عجیب',
+};
+
+const ENGLISH_KEEP_WORDS = new Set([
+  'youtube',
+  'facebook',
+  'instagram',
+  'tiktok',
+  'whatsapp',
+  'google',
+  'android',
+  'iphone',
+  'ai',
+  'sadastudio',
+  'channel',
+  'video',
+  'audio',
+  'subscribe',
+  'mobile',
+  'phone',
+  'laptop',
+  'computer',
+  'internet',
+  'online',
+  'offline',
+  'app',
+  'apps',
+  'playstore',
+  'website',
+  'link',
+  'podcast',
+  'mic',
+  'adsense',
+  'gmail',
+  'email',
+  'wifi',
+  'bluetooth',
+  'mp3',
+  'wav',
+  'pdf',
+]);
+
+function normalizeRomanUrduBeforeTranslit(text: string): string {
+  return text
+    .replace(/\bbo(l)?rha\b/gi, 'bol raha')
+    .replace(/\bbo(l)?rhi\b/gi, 'bol rahi')
+    .replace(/\bbo(l)?rhe\b/gi, 'bol rahe')
+    .replace(/\bkar?rha\b/gi, 'kar raha')
+    .replace(/\bkar?rhi\b/gi, 'kar rahi')
+    .replace(/\bkar?rhe\b/gi, 'kar rahe')
+    .replace(/\bjarha\b/gi, 'ja raha')
+    .replace(/\bjarhi\b/gi, 'ja rahi')
+    .replace(/\bjarhe\b/gi, 'ja rahe')
+    .replace(/\baa?rha\b/gi, 'aa raha')
+    .replace(/\baa?rhi\b/gi, 'aa rahi')
+    .replace(/\baa?rhe\b/gi, 'aa rahe')
+    .replace(/\bhorha\b/gi, 'ho raha')
+    .replace(/\bhorhi\b/gi, 'ho rahi')
+    .replace(/\bhorhe\b/gi, 'ho rahe')
+    .replace(/\b([a-z]{2,})rha\b/gi, '$1 raha')
+    .replace(/\b([a-z]{2,})rhi\b/gi, '$1 rahi')
+    .replace(/\b([a-z]{2,})rhe\b/gi, '$1 rahe')
+    .replace(/\bnhi\b/gi, 'nahi')
+    .replace(/\bboht\b/gi, 'bohat')
+    .replace(/\bphr\b/gi, 'phir')
+    .replace(/\bagr\b/gi, 'agar')
+    .replace(/\babi\b/gi, 'abhi')
+    .replace(/\bmjhe\b/gi, 'mujhe')
+    .replace(/\btjhe\b/gi, 'tujhe')
+    .replace(/\busky\b/gi, 'us ke')
+    .replace(/\buske\b/gi, 'us ke')
+    .replace(/\busne\b/gi, 'us ne')
+    .replace(/\bisky\b/gi, 'is ke')
+    .replace(/\biske\b/gi, 'is ke')
+    .replace(/\bisne\b/gi, 'is ne')
+    .replace(/\bkyunke\b/gi, 'kyunki')
+    .replace(/\bismai\b/gi, 'is mein')
+    .replace(/\busmai\b/gi, 'us mein')
+    .replace(/\btummai\b/gi, 'tum mein')
+    .replace(/\byar\b/gi, 'yaar')
+    .replace(/\bangrais\b/gi, 'angraiz')
+    .replace(/\baek\b/gi, 'ek')
+    .replace(/\bkrna\b/gi, 'karna')
+    .replace(/\bkrta\b/gi, 'karta')
+    .replace(/\bkrti\b/gi, 'karti')
+    .replace(/\bkro\b/gi, 'karo')
+    .replace(/\bkren\b/gi, 'karen')
+    .replace(/\bkrdo\b/gi, 'kar do')
+    .replace(/\bkardo\b/gi, 'kar do')
+    .replace(/\bkarlo\b/gi, 'kar lo')
+    .replace(/\bkardiya\b/gi, 'kar diya')
+    .replace(/\bhogaya\b/gi, 'ho gaya')
+    .replace(/\bhogayi\b/gi, 'ho gayi')
+    .replace(/\bhogaye\b/gi, 'ho gaye')
+    .replace(/\bmilgaya\b/gi, 'mil gaya')
+    .replace(/\bachy\b/gi, 'achay')
+    .replace(/\basia\b/gi, 'aisa');
+}
+
+function romanTokenToUrduFallback(word: string): string {
+  const lower = word.toLowerCase();
+  if (ENGLISH_KEEP_WORDS.has(lower)) {
+    return word;
+  }
+  if (EXACT_URDU_WORD_OVERRIDES[lower]) {
+    return EXACT_URDU_WORD_OVERRIDES[lower];
+  }
+  if (ROMAN_URDU_WORD_MAP[lower]) {
+    return ROMAN_URDU_WORD_MAP[lower];
+  }
+  let s = lower;
+  const digraphs: Array<[RegExp, string]> = [
+    [/^aa/g, 'آ'],
+    [/kh/g, 'خ'],
+    [/gh/g, 'غ'],
+    [/sh/g, 'ش'],
+    [/ch/g, 'چ'],
+    [/bh/g, 'بھ'],
+    [/ph/g, 'پھ'],
+    [/th/g, 'تھ'],
+    [/dh/g, 'دھ'],
+    [/jh/g, 'جھ'],
+    [/aa/g, 'ا'],
+    [/ee|ii/g, 'ی'],
+    [/oo|uu/g, 'و'],
+    [/ai/g, 'ے'],
+    [/au/g, 'و'],
+  ];
+  for (const [re, rep] of digraphs) {
+    s = s.replace(re, rep);
+  }
+  const singleMap: Record<string, string> = {
+    a: 'ا',
+    b: 'ب',
+    c: 'ک',
+    d: 'د',
+    e: 'ے',
+    f: 'ف',
+    g: 'گ',
+    h: 'ہ',
+    i: 'ی',
+    j: 'ج',
+    k: 'ک',
+    l: 'ل',
+    m: 'م',
+    n: 'ن',
+    o: 'و',
+    p: 'پ',
+    q: 'ق',
+    r: 'ر',
+    s: 'س',
+    t: 'ت',
+    u: 'و',
+    v: 'و',
+    w: 'و',
+    x: 'کس',
+    y: 'ی',
+    z: 'ز',
+  };
+  return s
+    .split('')
+    .map((ch) => singleMap[ch] || ch)
+    .join('');
+}
+
+function romanUrduToUrduScriptFallback(text: string): string {
+  const normalized = normalizeRomanUrduBeforeTranslit(text);
+  return normalized.replace(/[A-Za-z]+/g, (token) => romanTokenToUrduFallback(token));
+}
+
+async function queryGoogleInputToolsUrdu(words: string[]): Promise<string | null> {
+  if (words.length === 0) return '';
+  const queryText = words.join(' ');
+  const url = `https://inputtools.google.com/request?text=${encodeURIComponent(
+    queryText
+  )}&itc=ur-t-i0-und&num=1&cp=0&cs=1&ie=utf-8&oe=utf-8`;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4500);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 150));
+          continue;
+        }
+        return null;
+      }
+      const data = (await res.json()) as [string, Array<[string, string[]]>?];
+      if (data?.[0] !== 'SUCCESS' || !data[1]?.[0]?.[1]?.[0]) {
+        return null;
+      }
+      let converted = data[1][0][1][0].trim();
+      if (!converted || !/[\u0600-\u06FF]/.test(converted)) {
+        return null;
+      }
+
+      const outWords = converted.split(/\s+/);
+      if (outWords.length === words.length) {
+        const patched = outWords.map((w, idx) => {
+          const override = EXACT_URDU_WORD_OVERRIDES[words[idx].toLowerCase()];
+          return override || w;
+        });
+        return patched.join(' ');
+      }
+
+      const lowerWords = words.map((w) => w.toLowerCase());
+      if (lowerWords.includes('bhari')) converted = converted.replace(/\bبھری\b|بھری/g, 'بھاری');
+      if (lowerWords.includes('sunai')) converted = converted.replace(/سنی/g, 'سنائی');
+      if (lowerWords.includes('mur')) converted = converted.replace(/(^|\s)مر(?=\s|$)/g, '$1مڑ');
+      if (lowerWords.includes('ghoor')) converted = converted.replace(/غور/g, 'گھور');
+      if (lowerWords.includes('sahi')) converted = converted.replace(/سہی/g, 'صحیح');
+      if (lowerWords.includes('bohat') || lowerWords.includes('bahut')) {
+        converted = converted.replace(/بوہت/g, 'بہت');
+      }
+      if (lowerWords.includes('aayi') || lowerWords.includes('ayi')) {
+        converted = converted.replace(/(^|\s)آی(?=\s|$)/g, '$1آئی');
+      }
+      return converted;
+    } catch {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 150));
+        continue;
+      }
+      return null;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+  return null;
+}
+
+async function transliterateRomanUrduViaInputTools(text: string): Promise<string | null> {
+  const tagSplitRe = /(<(?:breath|gasp|laugh)>|\|(?:mhm|yeah)\|)/gi;
+  const segments = text.split(tagSplitRe);
+
+  const pendingBatches: Array<{
+    segIdx: number;
+    words: string[];
+    result?: string;
+  }> = [];
+
+  type RenderedPiece =
+    | { kind: 'raw'; value: string }
+    | { kind: 'batch'; batchIndex: number };
+
+  const segmentPlans: RenderedPiece[][] = [];
+
+  for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+    const seg = segments[sIdx];
+    if (!seg) continue;
+
+    if (/^(?:<(?:breath|gasp|laugh)>|\|(?:mhm|yeah)\|)$/i.test(seg) || !/[A-Za-z]/.test(seg)) {
+      segmentPlans.push([{ kind: 'raw', value: seg }]);
+      continue;
+    }
+
+    const normalized = normalizeRomanUrduBeforeTranslit(seg);
+    const tokens = normalized.split(/([A-Za-z]+(?:'[A-Za-z]+)?)/g);
+    const pieces: RenderedPiece[] = [];
+    let currentWords: string[] = [];
+    let currentTrailSpace = '';
+
+    const flushBatch = () => {
+      if (currentWords.length === 0) return;
+      const batchIndex = pendingBatches.length;
+      pendingBatches.push({ segIdx: sIdx, words: [...currentWords] });
+      pieces.push({ kind: 'batch', batchIndex });
+      if (currentTrailSpace) {
+        pieces.push({ kind: 'raw', value: currentTrailSpace });
+      }
+      currentWords = [];
+      currentTrailSpace = '';
+    };
+
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (!tok) continue;
+      const isWord = i % 2 === 1;
+
+      if (isWord) {
+        const lower = tok.toLowerCase();
+        if (ENGLISH_KEEP_WORDS.has(lower)) {
+          flushBatch();
+          pieces.push({ kind: 'raw', value: tok });
+        } else {
+          if (currentWords.length >= 6) {
+            flushBatch();
+          }
+          currentWords.push(tok);
+          currentTrailSpace = '';
+        }
+      } else {
+        if (/^ +$/.test(tok) && currentWords.length > 0 && currentWords.length < 6) {
+          currentTrailSpace = tok;
+        } else {
+          if (currentWords.length > 0) {
+            flushBatch();
+          }
+          pieces.push({ kind: 'raw', value: tok });
+        }
+      }
+    }
+    flushBatch();
+    segmentPlans.push(pieces);
+  }
+
+  if (pendingBatches.length === 0) return text;
+
+  let anyInputToolsSuccess = false;
+  const concurrency = 4;
+  for (let i = 0; i < pendingBatches.length; i += concurrency) {
+    const slice = pendingBatches.slice(i, i + concurrency);
+    await Promise.all(
+      slice.map(async (batch) => {
+        const translated = await queryGoogleInputToolsUrdu(batch.words);
+        if (translated) {
+          anyInputToolsSuccess = true;
+          batch.result = translated;
+        } else {
+          batch.result = batch.words.map((w) => romanTokenToUrduFallback(w)).join(' ');
+        }
+      })
+    );
+  }
+
+  if (!anyInputToolsSuccess) {
+    return null;
+  }
+
+  const rebuilt = segmentPlans
+    .map((pieces) =>
+      pieces
+        .map((p) => (p.kind === 'raw' ? p.value : pendingBatches[p.batchIndex].result || ''))
+        .join('')
+    )
+    .join('')
+    .replace(/([\u0600-\u06FF])\./g, '$1۔')
+    .replace(/([\u0600-\u06FF]),/g, '$1،')
+    .replace(/([\u0600-\u06FF])\?/g, '$1؟');
+
+  return /[\u0600-\u06FF]/.test(rebuilt) ? rebuilt : null;
+}
+
+async function prepareRomanUrduForSpeech(params: {
+  text: string;
+  accent?: string;
+  scriptIsRomanUrdu?: boolean;
+}): Promise<string> {
+  const { text, accent, scriptIsRomanUrdu } = params;
+  // Strip tags before checking whether any Latin Roman Urdu words exist
+  const withoutTags = text.replace(/<(?:breath|gasp|laugh)>|\|(?:mhm|yeah)\|/gi, ' ');
+  if (!/[A-Za-z]/.test(withoutTags)) return text;
+  if (accent === 'international_english' || accent === 'pakistani_english') return text;
+
+  const shouldConvert =
+    isLikelyRomanUrdu(withoutTags, accent) ||
+    (!/[\u0600-\u06FF]/.test(withoutTags) && Boolean(scriptIsRomanUrdu));
+  if (!shouldConvert) return text;
+
+  // Primary: fast, zero-quota clause-by-clause Google InputTools Urdu transliterator
+  const inputToolsConverted = await transliterateRomanUrduViaInputTools(text);
+  if (inputToolsConverted && /[\u0600-\u06FF]/.test(inputToolsConverted)) {
+    return inputToolsConverted;
+  }
+
+  // Secondary: Gemini text transliteration if InputTools network is unreachable
+  if (process.env.GEMINI_API_KEY) {
+    try {
+      const ai = getAiClient();
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: text,
+          config: {
+            systemInstruction:
+              'Convert this Roman Urdu (or mixed Roman Urdu and English) text strictly word-for-word into natural Pakistani Urdu script (اردو) for voice narration. Keep English brand/technical terms natural, preserve punctuation and vocal tags like <breath>, <laugh>, <gasp>, |mhm|, |yeah|, and return ONLY the Urdu text with no omissions, additions, or explanations.',
+          },
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Transliteration timeout')), 12000)
+        ),
+      ]);
+      const converted = (response.text || '').trim();
+      if (converted && /[\u0600-\u06FF]/.test(converted)) {
+        return converted;
+      }
+    } catch {
+      // Fallback to deterministic phonetic transliterator if Gemini text API is busy
+    }
+  }
+
+  return romanUrduToUrduScriptFallback(text);
+}
+
 function sanitizeTextForNeuralEngine(rawText: string): string {
   // Preserve natural sentence pauses across unpunctuated line breaks (common in Urdu scripts)
   const lines = rawText
@@ -297,16 +944,19 @@ function sanitizeTextForNeuralEngine(rawText: string): string {
     .map((line) => line.replace(/^\s*[-•–—]\s+/, '').trim())
     .filter(Boolean);
 
-  const normalizedLines = lines.map((line) => {
-    if (!/[A-Za-z0-9\u0600-\u06FF]/.test(line)) return '';
-    if (/[۔؟.!?،,:;]$/.test(line)) return line;
-    return /[\u0600-\u06FF]/.test(line) ? `${line}۔` : `${line}.`;
-  }).filter(Boolean);
+  const normalizedLines = lines
+    .map((line) => {
+      if (!/[A-Za-z0-9\u0600-\u06FF]/.test(line)) return '';
+      if (/[۔؟.!?،,:;]$/.test(line)) return line;
+      return /[\u0600-\u06FF]/.test(line) ? `${line}۔` : `${line}.`;
+    })
+    .filter(Boolean);
 
   const cleaned = normalizedLines
     .join(' ')
     .replace(/[“”«»]/g, '"')
     .replace(/[‘’]/g, "'")
+    .replace(/([۔؟.!?])(?=[\u0600-\u06FFA-Za-z])/g, '$1 ')
     .replace(/،{2,}/g, '،')
     .replace(/۔{2,}/g, '۔')
     .replace(/\s+/g, ' ')
@@ -324,25 +974,23 @@ function selectNeuralVoice(params: {
   accent?: string;
   text: string;
   scriptHasUrdu?: boolean;
+  scriptIsRomanUrdu?: boolean;
 }): string {
-  const { baseVoice, stylePrompt, accent, text, scriptHasUrdu } = params;
+  const { baseVoice, stylePrompt, accent, text, scriptHasUrdu, scriptIsRomanUrdu } = params;
   const styleLower = (stylePrompt || '').toLowerCase();
   const isFemale =
     baseVoice === 'Kore' ||
     baseVoice === 'Zephyr' ||
     /\bfemale\b|\bwoman\b|\balto\b|\bmezzo\b/.test(styleLower);
 
-  const hasUrdu = /[\u0600-\u06FF]/.test(text) || Boolean(scriptHasUrdu);
+  const hasUrdu =
+    /[\u0600-\u06FF]/.test(text) || Boolean(scriptHasUrdu) || Boolean(scriptIsRomanUrdu);
 
   if (accent === 'international_english' || (!hasUrdu && accent === 'pakistani_english')) {
     return isFemale ? 'en-US-AriaNeural' : 'en-GB-RyanNeural';
   }
   if (!hasUrdu && !accent?.includes('urdu')) {
-    // Pure English/Roman text when no explicit Urdu accent is chosen
-    const looksRomanUrdu = /\b(hai|hain|nahi|kya|mein|aur|ko|ka|ki|ke|se|ap|aap|hum|tum|shukriya|salam)\b/i.test(
-      text
-    );
-    if (!looksRomanUrdu) {
+    if (!isLikelyRomanUrdu(text, accent)) {
       return isFemale ? 'en-GB-SoniaNeural' : 'en-US-GuyNeural';
     }
   }
@@ -362,39 +1010,92 @@ function mapNeuralProsody(params: {
   baseVoice: BaseVoice;
 }): { rate: string; pitch: string } {
   const pacePctMap: Record<string, number> = {
-    slow: -20,
-    measured: -10,
+    slow: -14,
+    measured: -7,
     normal: 0,
-    brisk: 15,
-    fast: 30,
+    brisk: 12,
+    fast: 20,
   };
   let ratePct = pacePctMap[params.pace || 'normal'] ?? 0;
   if (params.mood === 'calm' || params.mood === 'poetic' || params.mood === 'whisper') {
-    ratePct = Math.max(-25, ratePct - 5);
-  } else if (params.mood === 'horror') {
-    ratePct = Math.max(-28, ratePct - 10);
-  } else if (params.mood === 'scary') {
-    ratePct = Math.max(-25, ratePct - 6);
+    ratePct -= 4;
+  } else if (params.mood === 'horror' || params.mood === 'scary') {
+    ratePct -= 6;
   } else if (params.mood === 'feared') {
-    ratePct = Math.min(35, ratePct + 8);
+    ratePct += 6;
   } else if (params.mood === 'energetic' || params.mood === 'news') {
-    ratePct = Math.min(35, ratePct + 4);
+    ratePct += 4;
   }
 
-  // Keep Edge neural vocoder pitch clean/unwarped for Salar & bassBoost so long Urdu narration
-  // stays natural and crystal clear; apply deep bass/baritone weight via studio ffmpeg EQ instead.
-  let pitchPct = 0;
-  if (params.pitchTilt === 'deeper') pitchPct -= 3;
-  if (params.pitchTilt === 'brighter') pitchPct += 3;
-  if (params.mood === 'feared') pitchPct += 3;
-  if (params.mood === 'cheerful') pitchPct += 2;
+  // Clamp Edge WSOLA time-stretch strictly within [-15%, +22%] to prevent metallic/robotic vocoder artifacts
+  ratePct = Math.max(-15, Math.min(22, ratePct));
 
-  const clampedPitchPct = Math.max(-4, Math.min(4, pitchPct));
+  // Keep Edge neural vocoder pitch clean (+0%) for Salar & deeper tilt to avoid robotic vocoder artifacts;
+  // warm chest bass is sculpted cleanly in ffmpeg mastering EQ instead.
+  let pitchPct = 0;
+  if (params.pitchTilt === 'brighter') pitchPct += 2;
+  if (params.mood === 'feared') pitchPct += 2;
+
+  const clampedPitchPct = Math.max(0, Math.min(3, pitchPct));
 
   return {
     rate: `${ratePct >= 0 ? '+' : ''}${ratePct}%`,
     pitch: `${clampedPitchPct >= 0 ? '+' : ''}${clampedPitchPct}%`,
   };
+}
+
+function fixStreamingWavHeader(wavBuf: Buffer): Buffer {
+  if (wavBuf.length < 44 || wavBuf.subarray(0, 4).toString('ascii') !== 'RIFF') {
+    return wavBuf;
+  }
+  const dataIdx = wavBuf.indexOf(Buffer.from('data', 'ascii'));
+  if (dataIdx >= 12 && dataIdx + 8 <= wavBuf.length) {
+    wavBuf.writeUInt32LE(wavBuf.length - 8, 4);
+    wavBuf.writeUInt32LE(wavBuf.length - (dataIdx + 8), dataIdx + 4);
+  }
+  return wavBuf;
+}
+
+function trimEdgePcmSilenceAndFade(wavBuf: Buffer): Buffer {
+  const dataIdx = wavBuf.indexOf(Buffer.from('data', 'ascii'));
+  if (dataIdx < 12 || dataIdx + 8 >= wavBuf.length) return wavBuf;
+  const header = wavBuf.subarray(0, dataIdx + 8);
+  const pcm = wavBuf.subarray(dataIdx + 8);
+  const totalSamples = Math.floor(pcm.length / 2);
+  if (totalSamples < 2400) return wavBuf;
+
+  // Threshold ~ -48dB (130 out of 32768)
+  const threshold = 130;
+  let firstActive = 0;
+  while (firstActive < totalSamples && Math.abs(pcm.readInt16LE(firstActive * 2)) < threshold) {
+    firstActive++;
+  }
+  let lastActive = totalSamples - 1;
+  while (lastActive > firstActive && Math.abs(pcm.readInt16LE(lastActive * 2)) < threshold) {
+    lastActive--;
+  }
+
+  // Keep 30ms (720 samples) leading room and 120ms (2880 samples) natural tail
+  const startSample = Math.max(0, firstActive - 720);
+  const endSample = Math.min(totalSamples, lastActive + 2880);
+  const trimmedPcm = Buffer.from(pcm.subarray(startSample * 2, endSample * 2));
+  const outSamples = Math.floor(trimmedPcm.length / 2);
+
+  // Smooth 4ms (96 samples) fade-in/out to prevent clicks when stitching multi-chunk WAVs
+  const fadeSamples = Math.min(96, Math.floor(outSamples / 4));
+  for (let i = 0; i < fadeSamples; i++) {
+    const gain = i / fadeSamples;
+    const sIn = Math.round(trimmedPcm.readInt16LE(i * 2) * gain);
+    trimmedPcm.writeInt16LE(sIn, i * 2);
+    const tailIdx = (outSamples - 1 - i) * 2;
+    const sOut = Math.round(trimmedPcm.readInt16LE(tailIdx) * gain);
+    trimmedPcm.writeInt16LE(sOut, tailIdx);
+  }
+
+  const out = Buffer.concat([header, trimmedPcm]);
+  out.writeUInt32LE(out.length - 8, 4);
+  out.writeUInt32LE(trimmedPcm.length, header.length - 4);
+  return out;
 }
 
 function mp3BufferToWav24kMono(mp3Buffer: Buffer): Promise<Buffer> {
@@ -425,7 +1126,8 @@ function mp3BufferToWav24kMono(mp3Buffer: Buffer): Promise<Buffer> {
     ff.on('error', (err) => reject(err));
     ff.on('close', (code) => {
       if (code === 0) {
-        resolve(Buffer.concat(stdoutChunks));
+        const fixed = fixStreamingWavHeader(Buffer.concat(stdoutChunks));
+        resolve(trimEdgePcmSilenceAndFade(fixed));
       } else {
         reject(new Error(`ffmpeg wav transcode failed: ${Buffer.concat(stderrChunks).toString()}`));
       }
@@ -438,9 +1140,8 @@ function masterStudioWavBase64(
   wavBase64: string,
   options: { bassBoost?: boolean; baseVoice?: BaseVoice; isGemini?: boolean }
 ): Promise<string> {
-  const { bassBoost, baseVoice, isGemini } = options;
-  const needsBaritoneWarmth = !isGemini && baseVoice === 'Fenrir';
-  if (!bassBoost && !needsBaritoneWarmth && !isGemini) {
+  const { bassBoost, isGemini } = options;
+  if (!bassBoost && !isGemini) {
     return Promise.resolve(wavBase64);
   }
 
@@ -455,14 +1156,10 @@ function masterStudioWavBase64(
       ? ['-f', 'wav', '-i', 'pipe:0']
       : ['-f', 's16le', '-ar', '24000', '-ac', '1', '-i', 'pipe:0'];
 
-    let filterChain = 'highpass=f=45,alimiter=limit=0.92';
-    if (bassBoost) {
-      filterChain =
-        'highpass=f=48,lowshelf=g=6.5:f=140:t=q:w=0.75,equalizer=f=230:t=q:w=1.15:g=2.5,acompressor=threshold=-15dB:ratio=2.1:attack=18:release=130,alimiter=limit=0.93';
-    } else if (needsBaritoneWarmth) {
-      filterChain =
-        'highpass=f=50,lowshelf=g=2.5:f=140:t=q:w=0.8,equalizer=f=220:t=q:w=1.2:g=1.5,alimiter=limit=0.93';
-    }
+    // Keep voice crisp and un-pumped; when bassBoost is ON, apply a smooth sub-warm low-shelf without boxy compressor artifacts
+    const filterChain = bassBoost
+      ? 'highpass=f=52,lowshelf=g=5.0:f=125:t=q:w=0.7,alimiter=limit=0.93'
+      : 'highpass=f=45,alimiter=limit=0.94';
 
     const ff = spawn('ffmpeg', [
       '-y',
@@ -488,7 +1185,7 @@ function masterStudioWavBase64(
     ff.on('error', () => resolve(wavBase64));
     ff.on('close', (code) => {
       if (code === 0 && stdoutChunks.length > 0) {
-        resolve(Buffer.concat(stdoutChunks).toString('base64'));
+        resolve(fixStreamingWavHeader(Buffer.concat(stdoutChunks)).toString('base64'));
       } else {
         resolve(wavBase64);
       }
@@ -643,6 +1340,7 @@ async function synthesizeUnlimitedNeural(params: {
   mood?: string;
   forceVoiceId?: string;
   scriptHasUrdu?: boolean;
+  scriptIsRomanUrdu?: boolean;
 }): Promise<string> {
   const cleanedRaw = params.text.trim();
   if (!cleanedRaw) {
@@ -657,7 +1355,19 @@ async function synthesizeUnlimitedNeural(params: {
       accent: params.accent,
       text: cleanedRaw,
       scriptHasUrdu: params.scriptHasUrdu,
+      scriptIsRomanUrdu: params.scriptIsRomanUrdu,
     });
+
+  // Edge Urdu neural voices (ur-PK-AsadNeural, etc.) read Latin/Roman Urdu robotically;
+  // automatically convert Roman Urdu to Pakistani Urdu script before Edge TTS synthesis.
+  const isUrduNeuralVoice = neuralVoice.startsWith('ur-');
+  const scriptReadyText = isUrduNeuralVoice
+    ? await prepareRomanUrduForSpeech({
+        text: cleanedRaw,
+        accent: params.accent,
+        scriptIsRomanUrdu: params.scriptIsRomanUrdu,
+      })
+    : cleanedRaw;
 
   const prosody = mapNeuralProsody({
     pace: params.pace,
@@ -667,7 +1377,7 @@ async function synthesizeUnlimitedNeural(params: {
     baseVoice: params.baseVoice,
   });
 
-  const subSegments = splitNeuralSubChunks(cleanedRaw, 500).filter((seg) =>
+  const subSegments = splitNeuralSubChunks(scriptReadyText, 500).filter((seg) =>
     /[A-Za-z0-9\u0600-\u06FF]/.test(seg)
   );
   const wavList: string[] = [];
@@ -866,16 +1576,26 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
 
   // 2. Urdu Script Assist: Roman Urdu -> Urdu Script, Prosody Polish, or Pronunciation Diacritics
   app.post('/api/tts/script-assist', async (req, res) => {
-    try {
-      const { text, mode } = req.body as {
-        text?: string;
-        mode?: 'transliterate' | 'polish' | 'diacritics';
-      };
+    const { text, mode } = req.body as {
+      text?: string;
+      mode?: 'transliterate' | 'polish' | 'diacritics';
+    };
 
-      if (!text || !text.trim()) {
-        return res.status(400).json({ error: 'Please enter some text first.' });
+    if (!text || !text.trim()) {
+      return res.status(400).json({ error: 'Please enter some text first.' });
+    }
+
+    const cleanInput = text.trim();
+    const assistMode = mode || 'transliterate';
+
+    if (assistMode === 'transliterate') {
+      const fastConverted = await transliterateRomanUrduViaInputTools(cleanInput);
+      if (fastConverted) {
+        return res.json({ resultText: fastConverted });
       }
+    }
 
+    try {
       const ai = getAiClient();
 
       const instructions: Record<string, string> = {
@@ -890,9 +1610,9 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
       const response = await withRetry(() =>
         ai.models.generateContent({
           model: 'gemini-4-hydrogen',
-          contents: text.trim(),
+          contents: cleanInput,
           config: {
-            systemInstruction: instructions[mode || 'transliterate'],
+            systemInstruction: instructions[assistMode],
           },
         })
       );
@@ -900,6 +1620,20 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
       const resultText = (response.text || '').trim();
       return res.json({ resultText });
     } catch (error) {
+      // Seamless free fallback for Roman Urdu conversion if Gemini quota is busy
+      if (!/[\u0600-\u06FF]/.test(cleanInput)) {
+        const fallbackText =
+          (await transliterateRomanUrduViaInputTools(cleanInput)) ||
+          romanUrduToUrduScriptFallback(cleanInput);
+        return res.json({ resultText: fallbackText });
+      }
+      if (assistMode === 'polish') {
+        const polishedUrdu = cleanInput
+          .replace(/([\u0600-\u06FF])\./g, '$1۔')
+          .replace(/([\u0600-\u06FF]),/g, '$1،')
+          .replace(/([\u0600-\u06FF])\?/g, '$1؟');
+        return res.json({ resultText: polishedUrdu });
+      }
       const { status, message } = formatGeminiError(error);
       return res.status(status).json({ error: message });
     }
@@ -923,6 +1657,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
         model,
         customDirection,
         scriptHasUrdu,
+        scriptIsRomanUrdu,
       } = req.body as {
         text?: string;
         voiceName?: string;
@@ -938,6 +1673,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
         model?: string;
         customDirection?: string;
         scriptHasUrdu?: boolean;
+        scriptIsRomanUrdu?: boolean;
       };
 
       if (!text || !text.trim()) {
@@ -958,6 +1694,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
           bassBoost,
           mood,
           scriptHasUrdu,
+          scriptIsRomanUrdu,
         });
         const wavBase64 = await masterStudioWavBase64(rawWav, {
           bassBoost,
@@ -972,7 +1709,12 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
       }
 
       const ai = getAiClient();
-      const hasVocalTags = /<(breath|laugh|gasp)>|\|(mhm|yeah)\|/i.test(text);
+      const preparedGeminiText = await prepareRomanUrduForSpeech({
+        text: text.trim(),
+        accent,
+        scriptIsRomanUrdu,
+      });
+      const hasVocalTags = /<(breath|laugh|gasp)>|\|(mhm|yeah)\|/i.test(preparedGeminiText);
       const primaryModel =
         hasVocalTags || model === 'gemini-3.8-flash-tts'
           ? 'gemini-3.8-flash-tts'
@@ -990,7 +1732,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
         pitchTilt,
         bassBoost,
         customDirection,
-        text,
+        text: preparedGeminiText,
       });
 
       const callTtsModel = (targetModel: string) =>
@@ -1001,7 +1743,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
               role: 'user',
               parts: [
                 {
-                  text: text.trim(),
+                  text: preparedGeminiText,
                   speechMetadata: {
                     style: combinedStyle,
                   },
@@ -1025,22 +1767,31 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
         response = await withRetry(() => callTtsModel(chosenModel));
       } catch (primaryErr) {
         const primaryMsg = (primaryErr as { message?: string })?.message || '';
-        const isQuotaErr = primaryMsg.includes('429') || primaryMsg.includes('RESOURCE_EXHAUSTED');
+        const isRecoverableGeminiErr =
+          primaryMsg.includes('429') ||
+          primaryMsg.includes('RESOURCE_EXHAUSTED') ||
+          primaryMsg.includes('503') ||
+          primaryMsg.includes('UNAVAILABLE');
         const alternateModel =
           primaryModel === 'gemini-3.8-flash-tts'
             ? 'gemini-3.8-flash-lite-tts'
             : 'gemini-3.8-flash-tts';
 
-        if (isQuotaErr) {
+        if (isRecoverableGeminiErr) {
           if (!hasVocalTags) {
             try {
               chosenModel = alternateModel;
               response = await withRetry(() => callTtsModel(chosenModel), 1);
             } catch (secondaryErr) {
               const secMsg = (secondaryErr as { message?: string })?.message || '';
-              if (secMsg.includes('429') || secMsg.includes('RESOURCE_EXHAUSTED')) {
+              if (
+                secMsg.includes('429') ||
+                secMsg.includes('RESOURCE_EXHAUSTED') ||
+                secMsg.includes('503') ||
+                secMsg.includes('UNAVAILABLE')
+              ) {
                 const rawWav = await synthesizeUnlimitedNeural({
-                  text: text.trim(),
+                  text: preparedGeminiText,
                   baseVoice: selectedVoice,
                   stylePrompt,
                   accent,
@@ -1049,6 +1800,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
                   bassBoost,
                   mood,
                   scriptHasUrdu,
+                  scriptIsRomanUrdu,
                 });
                 const wavBase64 = await masterStudioWavBase64(rawWav, {
                   bassBoost,
@@ -1066,7 +1818,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
             }
           } else {
             const rawWav = await synthesizeUnlimitedNeural({
-              text: text.trim(),
+              text: preparedGeminiText,
               baseVoice: selectedVoice,
               stylePrompt,
               accent,
@@ -1075,6 +1827,7 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
               bassBoost,
               mood,
               scriptHasUrdu,
+              scriptIsRomanUrdu,
             });
             const wavBase64 = await masterStudioWavBase64(rawWav, {
               bassBoost,
@@ -1203,7 +1956,12 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
         );
       } catch (dlgErr) {
         const dlgMsg = (dlgErr as { message?: string })?.message || '';
-        if (dlgMsg.includes('429') || dlgMsg.includes('RESOURCE_EXHAUSTED')) {
+        if (
+          dlgMsg.includes('429') ||
+          dlgMsg.includes('RESOURCE_EXHAUSTED') ||
+          dlgMsg.includes('503') ||
+          dlgMsg.includes('UNAVAILABLE')
+        ) {
           const baseA = sanitizeBaseVoice(speakerA.voiceName);
           const baseB = sanitizeBaseVoice(speakerB.voiceName);
           const turnWavs: string[] = [];
@@ -1237,9 +1995,13 @@ Then craft a precise, highly detailed voice design instruction ("stylePrompt", 4
         });
       }
 
+      const wavDialogue = await masterStudioWavBase64(ensureServerWav24kMono(base64Audio), {
+        isGemini: true,
+      });
+
       return res.json({
-        audioBase64: base64Audio,
-        mimeType: audioPart?.inlineData?.mimeType || 'audio/wav',
+        audioBase64: wavDialogue,
+        mimeType: 'audio/wav',
         modelUsed: 'gemini-3.8-flash-tts',
       });
     } catch (error) {

@@ -278,3 +278,16 @@ export function downloadAudioFile(base64: string, filename: string, mimeType = '
 export function hasUrduScript(text: string): boolean {
   return /[\u0600-\u06FF]/.test(text);
 }
+
+export function hasRomanUrduScript(text: string): boolean {
+  if (!text) return false;
+  // Strip any existing Urdu script characters so mixed Urdu + Roman Urdu scripts still trigger transliteration
+  const latinOnly = text.replace(/[\u0600-\u06FF]+/g, ' ').trim();
+  if (!latinOnly || !/[A-Za-z]/.test(latinOnly)) return false;
+  const matches = latinOnly.match(
+    /\b(hai|hain|tha|thi|theen|hoon|nahi|nhi|kya|kyun|kyunki|kyunke|kyu|kaise|kab|kahan|kaun|mein|aur|ko|ka|ki|ke|se|bhi|abi|abhi|aap|hum|tum|woh|yeh|karna|krna|karta|krta|karti|krti|karo|kro|karen|kren|kiya|kiye|hua|hui|hue|raha|rahi|rahe|rha|rhi|rhe|bolrha|bolrhi|bolrhe|borha|borhi|karha|karhi|karhe|krrha|krrhi|jarha|jarhi|jarhe|arha|arhi|arhe|aarha|aarhi|horha|horhi|horhe|gaya|gayi|gaye|hogaya|hogayi|hogaye|diya|liya|dekha|dekho|suna|suno|bola|bolo|batao|baat|din|raat|waqt|dil|dunya|duniya|zindagi|ghar|kahani|awaz|aawaz|awazen|khamosh|andhera|andhere|roshni|bohat|bahut|boht|theek|acha|achi|achy|yaar|yar|bhai|dost|kuch|koi|aik|ek|lekin|magar|phir|phr|jab|tab|agar|agr|toh|apna|apni|apne|mera|meri|mere|tera|teri|tere|uska|uski|uske|iska|iski|iske|hamara|tumhara|mujhe|mjhe|tujhe|tjhe|usay|usey|jahan|wahan|yahan|aisa|aisi|aise|kaisa|kaisi|salam|shukriya|baje|wala|wali|wale|samajh|samjho|pata|chala|chalo|chal|chalta|chalti|laga|lagi|lage|mila|mili|mile|haveli|darwaza|khud|sath|kamre|peeche|kisi|bhari|achanak|purani|saaye|qadmon|sunai|aankhein|surkh|ghoor|sahi|urdu|salar|angrais|angraiz|pagal|bana|bani|bane|bilkul|chahiye|kabhi|ismai|usmai|kardo|karlo|kardiya|subah|shaam|matlab|isliye|waise|khatarnak|qabristan|sannata|ghabra|paas|tez|ajeeb|khaufnak|shayad|zaroor|madad|hona|jana|aana|lena|dena)\b/gi
+  );
+  if (!matches) return false;
+  const words = latinOnly.split(/\s+/).filter((w) => /[A-Za-z]/.test(w)).length;
+  return words <= 6 ? matches.length >= 1 : matches.length >= 2;
+}

@@ -39,6 +39,7 @@ import {
   analyzeAudioPeaks,
   ensureWavBase64,
   formatTime,
+  hasRomanUrduScript,
   hasUrduScript,
   mergeWavBase64Chunks,
 } from '../utils/audio';
@@ -202,10 +203,16 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
   }, []);
 
   const isUrdu = useMemo(() => hasUrduScript(scriptText), [scriptText]);
+  const isRomanUrdu = useMemo(() => hasRomanUrduScript(scriptText), [scriptText]);
   const effectiveDir = textDir === 'auto' ? (isUrdu ? 'rtl' : 'ltr') : textDir;
 
   const wordCount = useMemo(() => countWords(scriptText), [scriptText]);
-  const activeChunkSize = engine === 'unlimited-neural' ? 220 : 110;
+  const willRouteSalarNeural =
+    selectedVoice.origin !== 'cloned' &&
+    selectedVoice.baseVoice === 'Fenrir' &&
+    engine !== 'unlimited-neural' &&
+    (isUrdu || isRomanUrdu || (accent !== 'international_english' && accent !== 'pakistani_english'));
+  const activeChunkSize = engine === 'unlimited-neural' || willRouteSalarNeural ? 220 : 110;
   const plannedChunks = useMemo(
     () => splitTextIntoSpeechChunks(scriptText, activeChunkSize),
     [scriptText, activeChunkSize]
@@ -332,19 +339,8 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
     setRecoverableCheckpoint(null);
     setIsGenerating(true);
 
-    const totalWords = chunks.reduce((acc, c) => acc + c.wordCount, 0);
-    const clipId = resumeCheckpoint?.clipId || `clip-${Date.now()}`;
-    const startIndex = resumeCheckpoint ? resumeCheckpoint.completedChunks : 0;
-    const synthesizedWavChunks: string[] = resumeCheckpoint
-      ? [...resumeCheckpoint.wavChunks]
-      : [];
-    const chunkModelsUsed: TtsModelId[] = resumeCheckpoint
-      ? Array(resumeCheckpoint.wavChunks.length).fill(
-          (resumeCheckpoint.modelUsed as TtsModelId) || engine
-        )
-      : [];
-    let processedWords = resumeCheckpoint ? resumeCheckpoint.processedWords : 0;
-
+    const scriptHasUrdu = hasUrduScript(sourceText);
+    const scriptIsRomanUrdu = hasRomanUrduScript(sourceText);
     const activeVoiceId = resumeCheckpoint?.voiceId || selectedVoice.id;
     const activeVoiceName = resumeCheckpoint?.voiceName || selectedVoice.name;
     const activeBaseVoice = resumeCheckpoint?.baseVoice || selectedVoice.baseVoice;
@@ -358,19 +354,44 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
     const activePitch = resumeCheckpoint?.pitchTilt || pitchTilt;
     const activeBassBoost = resumeCheckpoint?.bassBoost ?? bassBoost;
     const activeCustomDir = resumeCheckpoint?.customDirection ?? customDirection;
-    const scriptHasUrdu = hasUrduScript(sourceText);
+
+    const isPresetSalar =
+      (resumeCheckpoint ? activeVoiceId.startsWith('preset-') : selectedVoice.origin !== 'cloned') &&
+      activeBaseVoice === 'Fenrir';
+    const shouldRouteSalarNeural =
+      isPresetSalar &&
+      (scriptHasUrdu ||
+        scriptIsRomanUrdu ||
+        chunks.length >= 2 ||
+        (activeAccent !== 'international_english' && activeAccent !== 'pakistani_english'));
+
+    const effectiveCheckpoint =
+      resumeCheckpoint &&
+      (!shouldRouteSalarNeural || resumeCheckpoint.modelUsed === 'unlimited-neural')
+        ? resumeCheckpoint
+        : null;
+
+    const totalWords = chunks.reduce((acc, c) => acc + c.wordCount, 0);
+    const clipId = effectiveCheckpoint?.clipId || `clip-${Date.now()}`;
+    const startIndex = effectiveCheckpoint ? effectiveCheckpoint.completedChunks : 0;
+    const synthesizedWavChunks: string[] = effectiveCheckpoint
+      ? [...effectiveCheckpoint.wavChunks]
+      : [];
+    const chunkModelsUsed: TtsModelId[] = effectiveCheckpoint
+      ? Array(effectiveCheckpoint.wavChunks.length).fill(
+          (effectiveCheckpoint.modelUsed as TtsModelId) || engine
+        )
+      : [];
+    let processedWords = effectiveCheckpoint ? effectiveCheckpoint.processedWords : 0;
 
     const preferredModel: TtsModelId =
-      (resumeCheckpoint?.modelUsed as TtsModelId) ||
-      (engine === 'unlimited-neural'
+      shouldRouteSalarNeural || engine === 'unlimited-neural'
         ? 'unlimited-neural'
+        : effectiveCheckpoint?.modelUsed
+        ? (effectiveCheckpoint.modelUsed as TtsModelId)
         : selectedVoice.origin === 'cloned'
         ? 'gemini-3.8-flash-tts'
-        : activeBaseVoice === 'Fenrir' &&
-          engine === 'gemini-3.8-flash-lite-tts' &&
-          chunks.length >= 2
-        ? 'unlimited-neural'
-        : engine);
+        : engine;
     let activeRunModel: TtsModelId = preferredModel;
     let lastModelUsed: TtsModelId = preferredModel;
     let lastCompletedIndex = startIndex - 1;
@@ -491,6 +512,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
               model: modelForChunk,
               customDirection: activeCustomDir,
               scriptHasUrdu,
+              scriptIsRomanUrdu,
             }),
           });
 
@@ -540,6 +562,7 @@ export const SpeechStudio: React.FC<SpeechStudioProps> = ({
                     model: 'unlimited-neural',
                     customDirection: activeCustomDir,
                     scriptHasUrdu,
+                    scriptIsRomanUrdu,
                   }),
                 });
                 const redoData = await redoRes.json();
